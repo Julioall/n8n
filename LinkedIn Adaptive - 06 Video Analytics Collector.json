@@ -1,0 +1,271 @@
+{
+  "name": "LinkedIn Adaptive - 06 Video Analytics Collector",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "id": "36f90d89-c06f-44aa-9290-a67a77575001",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "linkedin_posts"
+        },
+        "returnAll": true
+      },
+      "id": "11aae2ce-f5ce-4730-af04-f2abec37b209",
+      "name": "Get Posts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        224,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Este coletor consulta memberCreatorVideoAnalytics. Posts que NAO sao video\n// retornam vazio da API e sao ignorados no aggregate. A tabela linkedin_posts\n// nao tem flag de video explicita, entao filtramos por posts publicados e\n// devidos; o filtro real de \"e video\" acontece pela resposta da API.\nconst now = Date.now();\nconst posts = $input.all().map(i=>i.json).filter(p => p.post_urn && String(p.post_urn).length > 0 && String(p.status||'')==='published' && Number(p.measurement_stage||0) < 4 && Number(p.next_measure_at_ms||0) <= now);\nconst metrics = ['VIDEO_PLAY','VIDEO_VIEWER','VIDEO_WATCH_TIME'];\nconst out = [];\nfor (const p of posts) {\n  const urn = String(p.post_urn);\n  const kind = urn.includes('ugcPost') ? 'ugc' : 'share';\n  for (const m of metrics) {\n    const url = 'https://api.linkedin.com/rest/memberCreatorVideoAnalytics?q=entity&entity=(' + kind + ':' + encodeURIComponent(urn) + ')&queryType=' + m + '&aggregation=TOTAL';\n    out.push({json:{post_urn:urn, measurement_stage:Number(p.measurement_stage||0), metric:m, request_url:url}});\n  }\n}\nreturn out;"
+      },
+      "id": "2a393e7a-ae3f-4224-a509-cb0884115e3c",
+      "name": "Build Video Requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.request_url }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "linkedInOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "LinkedIn-Version",
+              "value": "202507"
+            },
+            {
+              "name": "X-Restli-Protocol-Version",
+              "value": "2.0.0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "913e2342-f504-4435-b6e8-6dc209d045ff",
+      "name": "Fetch Video Metric",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        0
+      ],
+      "credentials": {
+        "linkedInOAuth2Api": {
+          "id": "09U26qrsraXV7pDM",
+          "name": "LinkedIn account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Build Video Requests').all().map(i=>i.json);\nconst resp = $input.all().map(i=>i.json);\nconst byPost = {};\nfor (let k=0;k<ctx.length;k++){\n  const c = ctx[k];\n  const r = resp[k] || {};\n  let val = 0;\n  try {\n    const els = r.elements || (r.body && r.body.elements) || [];\n    const el = els[0] || {};\n    val = Number(el.value ?? el.count ?? el.total ?? 0) || 0;\n  } catch(e){}\n  const key = c.post_urn;\n  if (!byPost[key]) byPost[key] = {post_urn:key, measurement_stage:c.measurement_stage, raw:{}, metrics:{}};\n  byPost[key].metrics[c.metric] = val;\n  byPost[key].raw[c.metric] = r;\n}\nconst now=Date.now();\nconst out=[];\nfor (const key of Object.keys(byPost)){\n  const p=byPost[key];\n  const plays=Number(p.metrics.VIDEO_PLAY||0);\n  const viewers=Number(p.metrics.VIDEO_VIEWER||0);\n  const watch=Number(p.metrics.VIDEO_WATCH_TIME||0);\n  // Ignora posts que nao sao video (todas as metricas zeradas)\n  if (plays===0 && viewers===0 && watch===0) continue;\n  out.push({json:{post_urn:p.post_urn,metric_stage:p.measurement_stage,captured_at_ms:now,video_plays:plays,video_viewers:viewers,video_watch_time:watch,raw_json:JSON.stringify(p.raw)}});\n}\nreturn out;"
+      },
+      "id": "c9b80762-dad4-4903-bcce-4048c4293983",
+      "name": "Aggregate Video",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "linkedin_video_metrics"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "post_urn": "={{ $json.post_urn }}",
+            "metric_stage": "={{ $json.metric_stage }}",
+            "captured_at_ms": "={{ $json.captured_at_ms }}",
+            "video_plays": "={{ $json.video_plays }}",
+            "video_viewers": "={{ $json.video_viewers }}",
+            "video_watch_time": "={{ $json.video_watch_time }}",
+            "raw_json": "={{ $json.raw_json }}"
+          },
+          "schema": [
+            {
+              "id": "post_urn",
+              "displayName": "post_urn",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "metric_stage",
+              "displayName": "metric_stage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "captured_at_ms",
+              "displayName": "captured_at_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "video_plays",
+              "displayName": "video_plays",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "video_viewers",
+              "displayName": "video_viewers",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "video_watch_time",
+              "displayName": "video_watch_time",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "raw_json",
+              "displayName": "raw_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2c8c53ff-e176-4963-9181-012ff009958e",
+      "name": "Insert Video Metrics",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        0
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Posts": {
+      "main": [
+        [
+          {
+            "node": "Build Video Requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Video Requests": {
+      "main": [
+        [
+          {
+            "node": "Fetch Video Metric",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Video Metric": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Video",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Video": {
+      "main": [
+        [
+          {
+            "node": "Insert Video Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "505d6433-eb6b-40f2-83d5-ca16422b863a",
+  "meta": {
+    "instanceId": "07fa2ffa246524942d4ec0158c03e18f4905b8dbc1f5ee3d82d9135b8ded9d5b"
+  },
+  "nodeGroups": [],
+  "id": "1W4QwPvLmi5sjwok",
+  "tags": []
+}
