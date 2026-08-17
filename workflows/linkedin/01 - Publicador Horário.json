@@ -1,0 +1,1075 @@
+{
+    "name":  "01 - Publicador Horário",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "content":  "Este fluxo busca o próximo item da fila, valida o texto, baixa e envia a imagem ao LinkedIn quando disponível, publica o post e registra o resultado nas tabelas.",
+                                         "height":  260,
+                                         "width":  520,
+                                         "color":  5
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -900,
+                                       -400
+                                   ],
+                      "id":  "note-01-publicador-horario",
+                      "name":  "Nota - Objetivo do Fluxo"
+                  },
+                  {
+                      "parameters":  {
+                                         "rule":  {
+                                                      "interval":  [
+                                                                       {
+                                                                           "field":  "minutes",
+                                                                           "minutesInterval":  30
+                                                                       }
+                                                                   ]
+                                                  }
+                                     },
+                      "id":  "23370558-bb9b-4fa7-b51c-421c126676e1",
+                      "name":  "Gatilho Agendado",
+                      "type":  "n8n-nodes-base.scheduleTrigger",
+                      "typeVersion":  1.3,
+                      "position":  [
+                                       -2608,
+                                       2128
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_queue"
+                                                         },
+                                         "matchType":  "allConditions",
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyName":  "status",
+                                                                                "keyValue":  "queued"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "limit":  1,
+                                         "orderBy":  true,
+                                         "orderByColumn":  "rank",
+                                         "orderByDirection":  "ASC"
+                                     },
+                      "id":  "2140be2f-ee44-403b-b4a1-8299926d1765",
+                      "name":  "Buscar Próximo da Fila",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       -368,
+                                       2144
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const queue = { ...$(\u0027Buscar Próximo da Fila\u0027).first().json };\nconst matches = $input.all().map(item =\u003e item.json || {}).filter(item =\u003e\n  String(item.status || \u0027\u0027) === \u0027published\u0027 \u0026\u0026\n  String(item.link_noticia || \u0027\u0027) === String(queue.link_noticia || \u0027\u0027) \u0026\u0026\n  String(item.post_urn || \u0027\u0027).trim()\n);\nconst text = String(queue.texto_linkedin || queue.text_linkedin || \u0027\u0027).trim();\nlet skip_status = \u0027\u0027;\nif (!String(queue.link_noticia || \u0027\u0027).trim()) skip_status = \u0027skipped_invalid\u0027;\nelse if (!text) skip_status = \u0027skipped_empty_text\u0027;\nelse if (!String(queue.imagem_url || \u0027\u0027).trim()) skip_status = \u0027skipped_no_image\u0027;\nelse if (matches.length) skip_status = \u0027skipped_duplicate\u0027;\nreturn [{ json: { ...queue, texto_linkedin: text, pode_publicar: !skip_status, skip_status } }];"
+                                     },
+                      "id":  "0bcf6c5d-d2e9-4e2f-9dfd-7bcf3d9c6f20",
+                      "name":  "Decidir Publicação",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       -144,
+                                       1952
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "assignments":  {
+                                                             "assignments":  [
+                                                                                 {
+                                                                                     "id":  "a1",
+                                                                                     "name":  "author_urn",
+                                                                                     "type":  "string",
+                                                                                     "value":  "Fwl_RsUUKZ"
+                                                                                 }
+                                                                             ]
+                                                         },
+                                         "includeOtherFields":  true,
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "a26eba0f-9309-4d7a-a877-1e9a10ec3f71",
+                      "name":  "Definir URN do Autor",
+                      "type":  "n8n-nodes-base.set",
+                      "typeVersion":  3.4,
+                      "position":  [
+                                       -144,
+                                       2144
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "leftValue":  "",
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "leftValue":  "={{ $json.imagem_url }}",
+                                                                                   "rightValue":  "",
+                                                                                   "operator":  {
+                                                                                                    "type":  "string",
+                                                                                                    "operation":  "notEmpty",
+                                                                                                    "singleValue":  true
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "f8fb9352-e454-4e13-9b6e-7b4a2e6d7f01",
+                      "name":  "Tem URL de Imagem?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       80,
+                                       2144
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "url":  "={{ $json.imagem_url }}",
+                                         "options":  {
+                                                         "response":  {
+                                                                          "response":  {
+                                                                                           "responseFormat":  "file",
+                                                                                           "outputPropertyName":  "data"
+                                                                                       }
+                                                                      }
+                                                     }
+                                     },
+                      "id":  "a7e47a5c-1d41-4a3a-b09e-0a36a1d8c401",
+                      "name":  "Baixar Imagem",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       304,
+                                       1952
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "https://api.linkedin.com/rest/images?action=initializeUpload",
+                                         "authentication":  "predefinedCredentialType",
+                                         "nodeCredentialType":  "linkedInOAuth2Api",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "LinkedIn-Version",
+                                                                                         "value":  "202606"
+                                                                                     },
+                                                                                     {
+                                                                                         "name":  "X-Restli-Protocol-Version",
+                                                                                         "value":  "2.0.0"
+                                                                                     },
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ JSON.stringify({ initializeUploadRequest: { owner: ($json.author_urn || \u0027\u0027).startsWith(\u0027urn:\u0027) ? $json.author_urn : \u0027urn:li:person:\u0027 + $json.author_urn } }) }}",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "bd7d8c01-5f5b-4a72-9b17-3cb5de5c4e02",
+                      "name":  "Inicializar Upload da Imagem",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       528,
+                                       1952
+                                   ],
+                      "credentials":  {
+                                          "linkedInOAuth2Api":  {
+                                                                    "id":  "ue9JgMCjHOlApC2n",
+                                                                    "name":  "LinkedIn account"
+                                                                }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "mode":  "combine",
+                                         "combineBy":  "combineByPosition",
+                                         "numberInputs":  2,
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "d35e4b1f-1ac5-4f95-9db1-6a2c7f8e3b03",
+                      "name":  "Unir Dados do Upload",
+                      "type":  "n8n-nodes-base.merge",
+                      "typeVersion":  3.2,
+                      "position":  [
+                                       752,
+                                       1952
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "PUT",
+                                         "url":  "={{ $json.value.uploadUrl }}",
+                                         "authentication":  "none",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "={{ $binary.data.mimeType || \u0027image/jpeg\u0027 }}"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "contentType":  "binaryData",
+                                         "inputDataFieldName":  "data",
+                                         "options":  {
+                                                         "response":  {
+                                                                          "response":  {
+                                                                                           "fullResponse":  true,
+                                                                                           "responseFormat":  "text"
+                                                                                       }
+                                                                      }
+                                                     }
+                                     },
+                      "id":  "c4f6a2e8-7d11-4b93-8c5e-2f0a6d9b4c04",
+                      "name":  "Enviar Imagem ao LinkedIn",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       976,
+                                       1952
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const j = { ...$(\u0027Definir URN do Autor\u0027).first().json };\nconst text = String(j.texto_linkedin || j.text_linkedin || \u0027\u0027).trim();\nif (!text) throw new Error(\u0027Publicação bloqueada: texto_linkedin está vazio. Execute o Curador Diário novamente.\u0027);\nconst commentary = text + \u0027\\n\\n🔗 \u0027 + String(j.link_noticia || \u0027\u0027);\nconst rawAuthor = String(j.author_urn || \u0027\u0027);\nconst author = rawAuthor.startsWith(\u0027urn:\u0027) ? rawAuthor : (\u0027urn:li:person:\u0027 + rawAuthor);\nconst body = { author, commentary, visibility: \u0027PUBLIC\u0027, distribution: { feedDistribution: \u0027MAIN_FEED\u0027, targetEntities: [], thirdPartyDistributionChannels: [] }, lifecycleState: \u0027PUBLISHED\u0027, isReshareDisabledByAuthor: false };\ntry {\n  const init = $(\u0027Inicializar Upload da Imagem\u0027).first().json;\n  const imageUrn = init.value?.image || init.body?.value?.image || \u0027\u0027;\n  if (imageUrn) { body.content = { media: { altText: String(j.assunto || \u0027\u0027).slice(0, 120), id: imageUrn } }; j.image_urn = imageUrn; }\n} catch (e) {}\nreturn [{ json: { ...j, request_body: JSON.stringify(body) } }];"
+                                     },
+                      "id":  "e2b9c7d4-3f61-4a85-9e0b-5d8c2f7a6b05",
+                      "name":  "Preparar Payload de Publicação",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1200,
+                                       2144
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const j = $json;\nconst commentary = String(j.texto_linkedin || \u0027\u0027) + \u0027\\n\\n🔗 \u0027 + String(j.link_noticia || \u0027\u0027);\nconst rawAuthor = String(j.author_urn || \u0027\u0027);\nconst author = rawAuthor.startsWith(\u0027urn:\u0027) ? rawAuthor : (\u0027urn:li:person:\u0027 + rawAuthor);\nconst body = {\n  author,\n  commentary,\n  visibility: \u0027PUBLIC\u0027,\n  distribution: { feedDistribution: \u0027MAIN_FEED\u0027, targetEntities: [], thirdPartyDistributionChannels: [] },\n  lifecycleState: \u0027PUBLISHED\u0027,\n  isReshareDisabledByAuthor: false\n};\nreturn [{json:{...j, request_body: JSON.stringify(body)}}];"
+                                     },
+                      "id":  "9aeb3d74-13ec-4b2a-a74b-75e5a46df5a8",
+                      "name":  "Montar Corpo da Publicação",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       80,
+                                       2144
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "method":  "POST",
+                                         "url":  "https://api.linkedin.com/rest/posts",
+                                         "authentication":  "predefinedCredentialType",
+                                         "nodeCredentialType":  "linkedInOAuth2Api",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "LinkedIn-Version",
+                                                                                         "value":  "202606"
+                                                                                     },
+                                                                                     {
+                                                                                         "name":  "X-Restli-Protocol-Version",
+                                                                                         "value":  "2.0.0"
+                                                                                     },
+                                                                                     {
+                                                                                         "name":  "Content-Type",
+                                                                                         "value":  "application/json"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "sendBody":  true,
+                                         "specifyBody":  "json",
+                                         "jsonBody":  "={{ $json.request_body }}",
+                                         "options":  {
+                                                         "response":  {
+                                                                          "response":  {
+                                                                                           "fullResponse":  true
+                                                                                       }
+                                                                      }
+                                                     }
+                                     },
+                      "id":  "fe3be59e-d324-46d1-920a-a6309ebc8b9e",
+                      "name":  "Publicar Post",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       304,
+                                       2144
+                                   ],
+                      "credentials":  {
+                                          "linkedInOAuth2Api":  {
+                                                                    "id":  "ue9JgMCjHOlApC2n",
+                                                                    "name":  "LinkedIn account"
+                                                                }
+                                      },
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const meta = $(\u0027Buscar Próximo da Fila\u0027).first().json;\nconst resp = $json || {};\nconst headers = resp.headers || {};\nconst body = resp.body || {};\nconst urn = headers[\u0027x-restli-id\u0027] || headers[\u0027X-RestLi-Id\u0027] || body.id || \u0027\u0027;\nconst status = urn ? \u0027published\u0027 : \u0027publish_failed\u0027;\nconst now = Date.now();\nreturn [{json:{...meta,post_urn:urn,status,published_at_ms:now,has_image:Boolean(meta.imagem_url),copy_length:(meta.texto_linkedin||\"\").length}}];"
+                                     },
+                      "id":  "666b51be-cfb6-44f0-a568-30bf17125873",
+                      "name":  "Normalizar Resultado da Publicação",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       512,
+                                       1984
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "update",
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_queue"
+                                                         },
+                                         "matchType":  "allConditions",
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyValue":  "={{ $json.id }}"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "status":  "={{ $json.status }}",
+                                                                       "post_urn":  "={{ $json.post_urn }}",
+                                                                       "published_at_ms":  "={{ $json.published_at_ms }}"
+                                                                   },
+                                                         "schema":  [
+                                                                        {
+                                                                            "id":  "status",
+                                                                            "displayName":  "status",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "post_urn",
+                                                                            "displayName":  "post_urn",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "published_at_ms",
+                                                                            "displayName":  "published_at_ms",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        }
+                                                                    ]
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "5c4e50a4-6417-441b-85c7-54d8ae49eff6",
+                      "name":  "Marcar Fila como Publicada",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       752,
+                                       2144
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_posts"
+                                                         },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "post_urn":  "={{ $json.post_urn }}",
+                                                                       "link_noticia":  "={{ $json.link_noticia }}",
+                                                                       "assunto":  "={{ $json.assunto }}",
+                                                                       "source_name":  "",
+                                                                       "category":  "={{ $json.category }}",
+                                                                       "hook_style":  "={{ $json.hook_style }}",
+                                                                       "framing_style":  "={{ $json.framing_style }}",
+                                                                       "cta_style":  "={{ $json.cta_style }}",
+                                                                       "has_image":  "={{ $json.has_image }}",
+                                                                       "copy_length":  "={{ $json.copy_length }}",
+                                                                       "experiment_id":  "={{ $json.experiment_id }}",
+                                                                       "hypothesis":  "={{ $json.hypothesis }}",
+                                                                       "published_at_ms":  "={{ $json.published_at_ms }}",
+                                                                       "next_measure_at_ms":  "={{ $json.published_at_ms + 3600000 }}",
+                                                                       "measurement_stage":  0,
+                                                                       "impressions":  0,
+                                                                       "members_reached":  0,
+                                                                       "reactions":  0,
+                                                                       "comments":  0,
+                                                                       "reshares":  0,
+                                                                       "saves":  0,
+                                                                       "sends":  0,
+                                                                       "link_clicks":  0,
+                                                                       "followers_gained":  0,
+                                                                       "profile_views":  0,
+                                                                       "last_measured_at_ms":  0,
+                                                                       "status":  "={{ $json.status }}",
+                                                                       "text_linkedin":  "={{ $json.texto_linkedin }}"
+                                                                   },
+                                                         "schema":  [
+                                                                        {
+                                                                            "id":  "post_urn",
+                                                                            "displayName":  "post_urn",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "link_noticia",
+                                                                            "displayName":  "link_noticia",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "assunto",
+                                                                            "displayName":  "assunto",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "source_name",
+                                                                            "displayName":  "source_name",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "category",
+                                                                            "displayName":  "category",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "hook_style",
+                                                                            "displayName":  "hook_style",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "framing_style",
+                                                                            "displayName":  "framing_style",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "cta_style",
+                                                                            "displayName":  "cta_style",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "has_image",
+                                                                            "displayName":  "has_image",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "boolean",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "copy_length",
+                                                                            "displayName":  "copy_length",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "experiment_id",
+                                                                            "displayName":  "experiment_id",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "hypothesis",
+                                                                            "displayName":  "hypothesis",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "published_at_ms",
+                                                                            "displayName":  "published_at_ms",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "next_measure_at_ms",
+                                                                            "displayName":  "next_measure_at_ms",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "measurement_stage",
+                                                                            "displayName":  "measurement_stage",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "impressions",
+                                                                            "displayName":  "impressions",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "members_reached",
+                                                                            "displayName":  "members_reached",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "reactions",
+                                                                            "displayName":  "reactions",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "comments",
+                                                                            "displayName":  "comments",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "reshares",
+                                                                            "displayName":  "reshares",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "saves",
+                                                                            "displayName":  "saves",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "sends",
+                                                                            "displayName":  "sends",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "link_clicks",
+                                                                            "displayName":  "link_clicks",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "followers_gained",
+                                                                            "displayName":  "followers_gained",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "profile_views",
+                                                                            "displayName":  "profile_views",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "last_measured_at_ms",
+                                                                            "displayName":  "last_measured_at_ms",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "status",
+                                                                            "displayName":  "status",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "text_linkedin",
+                                                                            "displayName":  "text_linkedin",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        }
+                                                                    ]
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "9c0143a3-1e37-418e-88bf-2c10d0218033",
+                      "name":  "Armazenar Post Publicado",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       736,
+                                       1984
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_posts"
+                                                         },
+                                         "matchType":  "allConditions",
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyName":  "link_noticia",
+                                                                                "keyValue":  "={{ $json.link_noticia }}"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "limit":  1
+                                     },
+                      "id":  "check-published-link",
+                      "name":  "Buscar Publicação Existente",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       224,
+                                       208
+                                   ],
+                      "alwaysOutputData":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "leftValue":  "",
+                                                                            "typeValidation":  "strict",
+                                                                            "version":  2
+                                                                        },
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "leftValue":  "={{ $json.pode_publicar }}",
+                                                                                   "rightValue":  "",
+                                                                                   "operator":  {
+                                                                                                    "type":  "boolean",
+                                                                                                    "operation":  "true",
+                                                                                                    "singleValue":  true
+                                                                                                }
+                                                                               }
+                                                                           ],
+                                                            "combinator":  "and"
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "publish-gate",
+                      "name":  "Pode Publicar?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       672,
+                                       208
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "update",
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_queue"
+                                                         },
+                                         "matchType":  "allConditions",
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyValue":  "={{ $json.id }}"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "status":  "={{ $json.skip_status || \u0027skipped_no_image\u0027 }}",
+                                                                       "post_urn":  "",
+                                                                       "published_at_ms":  0
+                                                                   },
+                                                         "schema":  [
+                                                                        {
+                                                                            "id":  "status",
+                                                                            "displayName":  "status",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "post_urn",
+                                                                            "displayName":  "post_urn",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "published_at_ms",
+                                                                            "displayName":  "published_at_ms",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        }
+                                                                    ]
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "mark-queue-skipped",
+                      "name":  "Marcar Fila como Ignorada",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       896,
+                                       400
+                                   ]
+                  }
+              ],
+    "pinData":  {
+
+                },
+    "connections":  {
+                        "Gatilho Agendado":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "node":  "Buscar Próximo da Fila",
+                                                                      "type":  "main",
+                                                                      "index":  0
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "Definir URN do Autor":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Tem URL de Imagem?",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Tem URL de Imagem?":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Baixar Imagem",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ],
+                                                                [
+                                                                    {
+                                                                        "node":  "Marcar Fila como Ignorada",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Baixar Imagem":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "node":  "Inicializar Upload da Imagem",
+                                                                   "type":  "main",
+                                                                   "index":  0
+                                                               },
+                                                               {
+                                                                   "node":  "Unir Dados do Upload",
+                                                                   "type":  "main",
+                                                                   "index":  0
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "Inicializar Upload da Imagem":  {
+                                                             "main":  [
+                                                                          [
+                                                                              {
+                                                                                  "node":  "Unir Dados do Upload",
+                                                                                  "type":  "main",
+                                                                                  "index":  1
+                                                                              }
+                                                                          ]
+                                                                      ]
+                                                         },
+                        "Unir Dados do Upload":  {
+                                                     "main":  [
+                                                                  [
+                                                                      {
+                                                                          "node":  "Enviar Imagem ao LinkedIn",
+                                                                          "type":  "main",
+                                                                          "index":  0
+                                                                      }
+                                                                  ]
+                                                              ]
+                                                 },
+                        "Enviar Imagem ao LinkedIn":  {
+                                                          "main":  [
+                                                                       [
+                                                                           {
+                                                                               "node":  "Preparar Payload de Publicação",
+                                                                               "type":  "main",
+                                                                               "index":  0
+                                                                           }
+                                                                       ]
+                                                                   ]
+                                                      },
+                        "Preparar Payload de Publicação":  {
+                                                               "main":  [
+                                                                            [
+                                                                                {
+                                                                                    "node":  "Publicar Post",
+                                                                                    "type":  "main",
+                                                                                    "index":  0
+                                                                                }
+                                                                            ]
+                                                                        ]
+                                                           },
+                        "Montar Corpo da Publicação":  {
+                                                           "main":  [
+                                                                        [
+                                                                            {
+                                                                                "node":  "Publicar Post",
+                                                                                "type":  "main",
+                                                                                "index":  0
+                                                                            }
+                                                                        ]
+                                                                    ]
+                                                       },
+                        "Publicar Post":  {
+                                              "main":  [
+                                                           [
+                                                               {
+                                                                   "node":  "Normalizar Resultado da Publicação",
+                                                                   "type":  "main",
+                                                                   "index":  0
+                                                               }
+                                                           ]
+                                                       ]
+                                          },
+                        "Normalizar Resultado da Publicação":  {
+                                                                   "main":  [
+                                                                                [
+                                                                                    {
+                                                                                        "node":  "Marcar Fila como Publicada",
+                                                                                        "type":  "main",
+                                                                                        "index":  0
+                                                                                    }
+                                                                                ]
+                                                                            ]
+                                                               },
+                        "Marcar Fila como Publicada":  {
+                                                           "main":  [
+                                                                        [
+                                                                            {
+                                                                                "node":  "Armazenar Post Publicado",
+                                                                                "type":  "main",
+                                                                                "index":  0
+                                                                            }
+                                                                        ]
+                                                                    ]
+                                                       },
+                        "Buscar Próximo da Fila":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Buscar Publicação Existente",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Buscar Publicação Existente":  {
+                                                            "main":  [
+                                                                         [
+                                                                             {
+                                                                                 "node":  "Decidir Publicação",
+                                                                                 "type":  "main",
+                                                                                 "index":  0
+                                                                             }
+                                                                         ]
+                                                                     ]
+                                                        },
+                        "Decidir Publicação":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Pode Publicar?",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Pode Publicar?":  {
+                                               "main":  [
+                                                            [
+                                                                {
+                                                                    "node":  "Definir URN do Autor",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ],
+                                                            [
+                                                                {
+                                                                    "node":  "Marcar Fila como Ignorada",
+                                                                    "type":  "main",
+                                                                    "index":  0
+                                                                }
+                                                            ]
+                                                        ]
+                                           }
+                    },
+    "active":  true,
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "binaryMode":  "separate",
+                     "availableInMCP":  false
+                 },
+    "versionId":  "10cc7005-03a2-4f6a-8cca-22b64aa3839a",
+    "meta":  {
+                 "templateCredsSetupCompleted":  true,
+                 "instanceId":  "07fa2ffa246524942d4ec0158c03e18f4905b8dbc1f5ee3d82d9135b8ded9d5b"
+             },
+    "nodeGroups":  [
+
+                   ],
+    "id":  "C5rj6Cmau2tqvHE6",
+    "tags":  [
+
+             ]
+}

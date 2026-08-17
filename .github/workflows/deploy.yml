@@ -1,0 +1,115 @@
+name: Deploy para VPS
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Publicar aplicação na VPS
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Baixar o repositório
+        uses: actions/checkout@v4
+
+      - name: Preparar acesso SSH
+        shell: bash
+        env:
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_KNOWN_HOSTS" || { echo "Secret VPS_KNOWN_HOSTS não configurado" >&2; exit 1; }
+          test -n "$VPS_SSH_PRIVATE_KEY" || { echo "Secret VPS_SSH_PRIVATE_KEY não configurado" >&2; exit 1; }
+
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_PRIVATE_KEY" > "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/deploy_key" "$HOME/.ssh/known_hosts"
+
+      - name: Enviar código para a VPS
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || secrets.VPS_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          test -n "$VPS_HOST" || { echo "Secret VPS_HOST não configurado" >&2; exit 1; }
+          test -n "$VPS_USER" || { echo "Secret VPS_USER não configurado" >&2; exit 1; }
+          VPS_SSH_PORT="${VPS_SSH_PORT:-22}"
+          VPS_DEPLOY_PATH="${VPS_DEPLOY_PATH:-/opt/n8n}"
+
+          [[ "$VPS_DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ ]] || { echo "VPS_DEPLOY_PATH inválido" >&2; exit 1; }
+          [[ "$VPS_SSH_PORT" =~ ^[0-9]+$ ]] || { echo "VPS_SSH_PORT inválido" >&2; exit 1; }
+
+          ssh -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_HOST" \
+            "mkdir -p '$VPS_DEPLOY_PATH'"
+
+          git archive --format=tar.gz "$GITHUB_SHA" | \
+            ssh -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_HOST" \
+            "tar -xzf - -C '$VPS_DEPLOY_PATH'"
+
+      - name: Atualizar variáveis e reiniciar a aplicação
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || secrets.VPS_DEPLOY_PATH }}
+          N8N_ENCRYPTION_KEY: ${{ secrets.N8N_ENCRYPTION_KEY }}
+        run: |
+          set -euo pipefail
+          VPS_SSH_PORT="${VPS_SSH_PORT:-22}"
+          VPS_DEPLOY_PATH="${VPS_DEPLOY_PATH:-/opt/n8n}"
+          test -n "$N8N_ENCRYPTION_KEY" || { echo "Secret N8N_ENCRYPTION_KEY não configurado" >&2; exit 1; }
+
+          {
+            printf 'N8N_HOST=%s\n' 'n8n.novascript.com.br'
+            printf 'N8N_PROTOCOL=%s\n' 'https'
+            printf 'N8N_EDITOR_BASE_URL=%s\n' 'https://n8n.novascript.com.br/'
+            printf 'WEBHOOK_URL=%s\n' 'https://n8n.novascript.com.br/'
+            printf 'N8N_PROXY_HOPS=%s\n' '1'
+            printf 'N8N_SECURE_COOKIE=%s\n' 'true'
+            printf 'N8N_BIND_ADDRESS=%s\n' '127.0.0.1'
+            printf 'N8N_HOST_PORT=%s\n' '5679'
+            printf 'N8N_ENCRYPTION_KEY=%s\n' "$N8N_ENCRYPTION_KEY"
+            printf 'GENERIC_TIMEZONE=%s\n' 'America/Sao_Paulo'
+            printf 'OLLAMA_MODEL=%s\n' 'qwen3:4b-instruct'
+            printf 'OLLAMA_KEEP_ALIVE=%s\n' '5m'
+            printf 'OLLAMA_NUM_PARALLEL=%s\n' '1'
+            printf 'OLLAMA_MAX_LOADED_MODELS=%s\n' '1'
+            printf 'OLLAMA_BIND_ADDRESS=%s\n' '127.0.0.1'
+            printf 'OLLAMA_HOST_PORT=%s\n' '11435'
+          } | ssh -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_HOST" \
+            "umask 077; cat > '$VPS_DEPLOY_PATH/.env'"
+
+          ssh -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_HOST" \
+            "cd '$VPS_DEPLOY_PATH' && docker compose up -d --remove-orphans"
+
+      - name: Verificar saúde do n8n
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_PORT: ${{ secrets.VPS_SSH_PORT }}
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH || secrets.VPS_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          VPS_SSH_PORT="${VPS_SSH_PORT:-22}"
+          VPS_DEPLOY_PATH="${VPS_DEPLOY_PATH:-/opt/n8n}"
+
+          ssh -i "$HOME/.ssh/deploy_key" -p "$VPS_SSH_PORT" "$VPS_USER@$VPS_HOST" \
+            "cd '$VPS_DEPLOY_PATH' && for i in \$(seq 1 90); do curl --fail --silent http://127.0.0.1:5679/healthz >/dev/null && exit 0; sleep 2; done; docker compose ps; docker compose logs --tail=100 n8n; exit 1"

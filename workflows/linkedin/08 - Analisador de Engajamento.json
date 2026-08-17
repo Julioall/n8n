@@ -1,0 +1,548 @@
+{
+    "name":  "08 - Analisador de Engajamento",
+    "nodes":  [
+                  {
+                      "parameters":  {
+                                         "content":  "Este fluxo busca comentários recentes, classifica a intenção com o Ollama, evita duplicidades e grava os comentários analisados para alimentar a estratégia.",
+                                         "height":  260,
+                                         "width":  520,
+                                         "color":  3
+                                     },
+                      "type":  "n8n-nodes-base.stickyNote",
+                      "typeVersion":  1,
+                      "position":  [
+                                       -900,
+                                       -400
+                                   ],
+                      "id":  "note-08-analisador-engajamento",
+                      "name":  "Nota - Objetivo do Fluxo"
+                  },
+                  {
+                      "parameters":  {
+                                         "rule":  {
+                                                      "interval":  [
+                                                                       {
+                                                                           "field":  "hours",
+                                                                           "hoursInterval":  6
+                                                                       }
+                                                                   ]
+                                                  }
+                                     },
+                      "id":  "b498accc-ba07-4710-9111-eaf8351dd542",
+                      "name":  "Gatilho Agendado",
+                      "type":  "n8n-nodes-base.scheduleTrigger",
+                      "typeVersion":  1.3,
+                      "position":  [
+                                       0,
+                                       208
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_posts"
+                                                         },
+                                         "returnAll":  true
+                                     },
+                      "id":  "068fe02a-ff76-4bfc-b275-bebebae84162",
+                      "name":  "Buscar Posts",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       224,
+                                       208
+                                   ],
+                      "alwaysOutputData":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const now = Date.now();\nconst weekMs = 7*24*60*60*1000;\nconst out = [];\nfor (const it of $input.all()) {\n  const p = it.json || {};\n  const urn = String(p.post_urn||\u0027\u0027).trim();\n  if (!urn) continue;\n  if (String(p.status||\u0027\u0027) !== \u0027published\u0027) continue;\n  const pubAt = Number(p.published_at_ms||0);\n  if (!pubAt || (now - pubAt) \u003e weekMs) continue;\n  out.push({ json: { post_urn: urn } });\n}\nreturn out;"
+                                     },
+                      "id":  "99665f83-d9b5-4ac8-aa53-28d8774aa771",
+                      "name":  "Filtrar Posts Recentes",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       448,
+                                       208
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "url":  "=https://api.linkedin.com/rest/socialActions/{{ encodeURIComponent($json.post_urn) }}/comments",
+                                         "authentication":  "predefinedCredentialType",
+                                         "nodeCredentialType":  "linkedInOAuth2Api",
+                                         "sendHeaders":  true,
+                                         "headerParameters":  {
+                                                                  "parameters":  [
+                                                                                     {
+                                                                                         "name":  "LinkedIn-Version",
+                                                                                         "value":  "202606"
+                                                                                     },
+                                                                                     {
+                                                                                         "name":  "X-Restli-Protocol-Version",
+                                                                                         "value":  "2.0.0"
+                                                                                     }
+                                                                                 ]
+                                                              },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "58bcf5ad-77e1-4187-9671-72105a471715",
+                      "name":  "Buscar Comentários",
+                      "type":  "n8n-nodes-base.httpRequest",
+                      "typeVersion":  4.2,
+                      "position":  [
+                                       672,
+                                       208
+                                   ],
+                      "credentials":  {
+                                          "linkedInOAuth2Api":  {
+                                                                    "id":  "ue9JgMCjHOlApC2n",
+                                                                    "name":  "LinkedIn account"
+                                                                }
+                                      },
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const j = $json || {};\nconst postUrn = j.post_urn || ($(\u0027Buscar Comentários\u0027).item ? undefined : undefined);\nconst body = j.body || j;\nconst els = body.elements || j.elements || [];\nconst out = [];\nfor (const c of els) {\n  const text = (c \u0026\u0026 c.message \u0026\u0026 c.message.text) ? String(c.message.text).trim() : \u0027\u0027;\n  if (!text) continue; // pular comentario sem texto\n  const commentUrn = c[\u0027$URN\u0027] || c.urn || c.id || \u0027\u0027;\n  const authorUrn = c.actor || (c.commenter \u0026\u0026 c.commenter.actor) || \u0027\u0027;\n  const createdAt = (c.created \u0026\u0026 c.created.time) ? Number(c.created.time) : (c.createdAt ? Number(c.createdAt) : 0);\n  out.push({ json: { post_urn: j.post_urn || postUrn || \u0027\u0027, comment_urn: String(commentUrn), author_urn: String(authorUrn), comment_text: text, created_at_ms: createdAt, raw_json: JSON.stringify(c) } });\n}\nreturn out;"
+                                     },
+                      "id":  "2285f918-41a1-46ea-87c6-ecbeeb4a7595",
+                      "name":  "Separar Comentários",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       896,
+                                       208
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "promptType":  "define",
+                                         "text":  "=Comentário a classificar:\n\n\"\"\"\n{{ $json.comment_text }}\n\"\"\"",
+                                         "hasOutputParser":  true,
+                                         "options":  {
+                                                         "systemMessage":  "Você classifica comentários de LinkedIn sobre conteúdo profissional de tecnologia.\n\nRetorne SOMENTE o objeto exigido pelo parser, com dois campos:\n- comment_class: uma das categorias EXATAS: duvida | interesse | discordancia | intencao_de_uso | pedido_de_conteudo | feedback\n- intent_score: número de 0 a 1 indicando o quão acionável profissionalmente é o comentário (0 = ruído/elogio genérico, 1 = forte intenção de uso/compra/parceria ou dúvida técnica concreta de alguém decisor).\n\nDefinições:\n- duvida: pergunta técnica ou pedido de esclarecimento.\n- interesse: demonstra interesse genérico, curtiu a ideia.\n- discordancia: discorda, critica ou aponta erro.\n- intencao_de_uso: sinaliza que quer usar/adotar/testar/comprar ou aplicar na empresa.\n- pedido_de_conteudo: pede tutorial, material, continuação, exemplo.\n- feedback: elogio, agradecimento ou comentário sem ação clara.\n\nSe estiver em dúvida entre categorias, escolha a mais acionável. Classifique apenas o texto real; não invente contexto."
+                                                     }
+                                     },
+                      "id":  "7aef1e80-8d2a-4927-9ae4-39536347e2f3",
+                      "name":  "Classificar Comentário",
+                      "type":  "@n8n/n8n-nodes-langchain.agent",
+                      "typeVersion":  3.1,
+                      "position":  [
+                                       1120,
+                                       208
+                                   ],
+                      "onError":  "continueRegularOutput"
+                  },
+                  {
+                      "parameters":  {
+                                         "model":  "qwen3:4b-instruct",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "a0e6f1d1-9321-467f-9d7b-d352fdde617a",
+                      "name":  "Modelo Classificador",
+                      "type":  "@n8n/n8n-nodes-langchain.lmChatOllama",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1136,
+                                       432
+                                   ],
+                      "credentials":  {
+                                          "ollamaApi":  {
+                                                            "id":  "BoRqaWEhivxsfthH",
+                                                            "name":  "Ollama account"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsonSchemaExample":  "{\n  \"comment_class\": \"duvida\",\n  \"intent_score\": 0.7\n}",
+                                         "autoFix":  true
+                                     },
+                      "id":  "df25944d-d95b-4ee0-80f9-3dcd7099f927",
+                      "name":  "Parser de Comentário",
+                      "type":  "@n8n/n8n-nodes-langchain.outputParserStructured",
+                      "typeVersion":  1.3,
+                      "position":  [
+                                       1264,
+                                       432
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "model":  "qwen3:4b-instruct",
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "1a78fe65-2867-407b-9706-090038ba7dc8",
+                      "name":  "Modelo de Reparo do Parser",
+                      "type":  "@n8n/n8n-nodes-langchain.lmChatOllama",
+                      "typeVersion":  1,
+                      "position":  [
+                                       1264,
+                                       640
+                                   ],
+                      "credentials":  {
+                                          "ollamaApi":  {
+                                                            "id":  "BoRqaWEhivxsfthH",
+                                                            "name":  "Ollama account"
+                                                        }
+                                      }
+                  },
+                  {
+                      "parameters":  {
+                                         "jsCode":  "const base = $(\u0027Separar Comentários\u0027).item.json;\nlet cls = \u0027feedback\u0027;\nlet score = 0;\ntry {\n  const out = $json.output || $json;\n  if (out) {\n    const allowed = [\u0027duvida\u0027,\u0027interesse\u0027,\u0027discordancia\u0027,\u0027intencao_de_uso\u0027,\u0027pedido_de_conteudo\u0027,\u0027feedback\u0027];\n    if (out.comment_class \u0026\u0026 allowed.includes(String(out.comment_class))) cls = String(out.comment_class);\n    let s = Number(out.intent_score);\n    if (!isNaN(s)) { if (s \u003c 0) s = 0; if (s \u003e 1) s = 1; score = s; }\n  }\n} catch(e) {}\nreturn [{ json: {\n  post_urn: base.post_urn || \u0027\u0027,\n  comment_urn: base.comment_urn || \u0027\u0027,\n  author_urn: base.author_urn || \u0027\u0027,\n  comment_text: base.comment_text || \u0027\u0027,\n  comment_class: cls,\n  intent_score: score,\n  created_at_ms: Number(base.created_at_ms||0),\n  captured_at_ms: Date.now(),\n  raw_json: base.raw_json || \u0027\u0027\n} }];"
+                                     },
+                      "id":  "a759e16b-a2d2-4014-888e-e562ea870b3b",
+                      "name":  "Montar Linha",
+                      "type":  "n8n-nodes-base.code",
+                      "typeVersion":  2,
+                      "position":  [
+                                       1472,
+                                       208
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "operation":  "get",
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_comments"
+                                                         },
+                                         "filters":  {
+                                                         "conditions":  [
+                                                                            {
+                                                                                "keyName":  "comment_urn",
+                                                                                "keyValue":  "={{ $json.comment_urn }}"
+                                                                            }
+                                                                        ]
+                                                     },
+                                         "limit":  1
+                                     },
+                      "id":  "b386d59b-3f33-4092-84c0-df9bb43d3df9",
+                      "name":  "Verificar Existente",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       1696,
+                                       208
+                                   ],
+                      "alwaysOutputData":  true
+                  },
+                  {
+                      "parameters":  {
+                                         "conditions":  {
+                                                            "options":  {
+                                                                            "caseSensitive":  true,
+                                                                            "leftValue":  "",
+                                                                            "typeValidation":  "loose",
+                                                                            "version":  1
+                                                                        },
+                                                            "combinator":  "and",
+                                                            "conditions":  [
+                                                                               {
+                                                                                   "leftValue":  "={{ $json.id }}",
+                                                                                   "rightValue":  "",
+                                                                                   "operator":  {
+                                                                                                    "type":  "string",
+                                                                                                    "operation":  "notExists",
+                                                                                                    "singleValue":  true
+                                                                                                }
+                                                                               }
+                                                                           ]
+                                                        },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "fca76bf3-632b-4344-8fe7-b168c8f4c3cb",
+                      "name":  "É Comentário Novo?",
+                      "type":  "n8n-nodes-base.if",
+                      "typeVersion":  2.2,
+                      "position":  [
+                                       1920,
+                                       208
+                                   ]
+                  },
+                  {
+                      "parameters":  {
+                                         "dataTableId":  {
+                                                             "__rl":  true,
+                                                             "mode":  "name",
+                                                             "value":  "linkedin_comments"
+                                                         },
+                                         "columns":  {
+                                                         "mappingMode":  "defineBelow",
+                                                         "value":  {
+                                                                       "post_urn":  "={{ $(\u0027Montar Linha\u0027).item.json.post_urn }}",
+                                                                       "comment_urn":  "={{ $(\u0027Montar Linha\u0027).item.json.comment_urn }}",
+                                                                       "author_urn":  "={{ $(\u0027Montar Linha\u0027).item.json.author_urn }}",
+                                                                       "comment_text":  "={{ $(\u0027Montar Linha\u0027).item.json.comment_text }}",
+                                                                       "comment_class":  "={{ $(\u0027Montar Linha\u0027).item.json.comment_class }}",
+                                                                       "intent_score":  "={{ $(\u0027Montar Linha\u0027).item.json.intent_score }}",
+                                                                       "created_at_ms":  "={{ $(\u0027Montar Linha\u0027).item.json.created_at_ms }}",
+                                                                       "captured_at_ms":  "={{ $(\u0027Montar Linha\u0027).item.json.captured_at_ms }}",
+                                                                       "raw_json":  "={{ $(\u0027Montar Linha\u0027).item.json.raw_json }}"
+                                                                   },
+                                                         "schema":  [
+                                                                        {
+                                                                            "id":  "post_urn",
+                                                                            "displayName":  "post_urn",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "comment_urn",
+                                                                            "displayName":  "comment_urn",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "author_urn",
+                                                                            "displayName":  "author_urn",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "comment_text",
+                                                                            "displayName":  "comment_text",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "comment_class",
+                                                                            "displayName":  "comment_class",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "intent_score",
+                                                                            "displayName":  "intent_score",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "created_at_ms",
+                                                                            "displayName":  "created_at_ms",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "captured_at_ms",
+                                                                            "displayName":  "captured_at_ms",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "number",
+                                                                            "canBeUsedToMatch":  true
+                                                                        },
+                                                                        {
+                                                                            "id":  "raw_json",
+                                                                            "displayName":  "raw_json",
+                                                                            "required":  false,
+                                                                            "defaultMatch":  false,
+                                                                            "display":  true,
+                                                                            "type":  "string",
+                                                                            "canBeUsedToMatch":  true
+                                                                        }
+                                                                    ]
+                                                     },
+                                         "options":  {
+
+                                                     }
+                                     },
+                      "id":  "6027e08e-5a89-4b44-b681-5e70914ac713",
+                      "name":  "Inserir Comentário",
+                      "type":  "n8n-nodes-base.dataTable",
+                      "typeVersion":  1.1,
+                      "position":  [
+                                       2144,
+                                       208
+                                   ]
+                  }
+              ],
+    "pinData":  {
+
+                },
+    "connections":  {
+                        "Gatilho Agendado":  {
+                                                 "main":  [
+                                                              [
+                                                                  {
+                                                                      "node":  "Buscar Posts",
+                                                                      "type":  "main",
+                                                                      "index":  0
+                                                                  }
+                                                              ]
+                                                          ]
+                                             },
+                        "Buscar Posts":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Filtrar Posts Recentes",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Filtrar Posts Recentes":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Buscar Comentários",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Buscar Comentários":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Separar Comentários",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               },
+                        "Separar Comentários":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "Classificar Comentário",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "Classificar Comentário":  {
+                                                       "main":  [
+                                                                    [
+                                                                        {
+                                                                            "node":  "Montar Linha",
+                                                                            "type":  "main",
+                                                                            "index":  0
+                                                                        }
+                                                                    ]
+                                                                ]
+                                                   },
+                        "Modelo Classificador":  {
+                                                     "ai_languageModel":  [
+                                                                              [
+                                                                                  {
+                                                                                      "node":  "Classificar Comentário",
+                                                                                      "type":  "ai_languageModel",
+                                                                                      "index":  0
+                                                                                  }
+                                                                              ]
+                                                                          ]
+                                                 },
+                        "Parser de Comentário":  {
+                                                     "ai_outputParser":  [
+                                                                             [
+                                                                                 {
+                                                                                     "node":  "Classificar Comentário",
+                                                                                     "type":  "ai_outputParser",
+                                                                                     "index":  0
+                                                                                 }
+                                                                             ]
+                                                                         ]
+                                                 },
+                        "Modelo de Reparo do Parser":  {
+                                                           "ai_languageModel":  [
+                                                                                    [
+                                                                                        {
+                                                                                            "node":  "Parser de Comentário",
+                                                                                            "type":  "ai_languageModel",
+                                                                                            "index":  0
+                                                                                        }
+                                                                                    ]
+                                                                                ]
+                                                       },
+                        "Montar Linha":  {
+                                             "main":  [
+                                                          [
+                                                              {
+                                                                  "node":  "Verificar Existente",
+                                                                  "type":  "main",
+                                                                  "index":  0
+                                                              }
+                                                          ]
+                                                      ]
+                                         },
+                        "Verificar Existente":  {
+                                                    "main":  [
+                                                                 [
+                                                                     {
+                                                                         "node":  "É Comentário Novo?",
+                                                                         "type":  "main",
+                                                                         "index":  0
+                                                                     }
+                                                                 ]
+                                                             ]
+                                                },
+                        "É Comentário Novo?":  {
+                                                   "main":  [
+                                                                [
+                                                                    {
+                                                                        "node":  "Inserir Comentário",
+                                                                        "type":  "main",
+                                                                        "index":  0
+                                                                    }
+                                                                ]
+                                                            ]
+                                               }
+                    },
+    "active":  true,
+    "settings":  {
+                     "executionOrder":  "v1",
+                     "binaryMode":  "separate"
+                 },
+    "versionId":  "d7a6f8e0-b164-421c-a6ca-3441703d386d",
+    "meta":  {
+                 "instanceId":  "07fa2ffa246524942d4ec0158c03e18f4905b8dbc1f5ee3d82d9135b8ded9d5b"
+             },
+    "nodeGroups":  [
+
+                   ],
+    "id":  "dX8pyZDl70JwYsjg",
+    "tags":  [
+
+             ]
+}
